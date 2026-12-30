@@ -1,0 +1,236 @@
+// wang-dialogue — branching dialogue graph runner with variable conditions, choices and audit log.
+
+pub class Choice {
+    Text: string;
+    Next: string;
+    Condition: string;
+    Action: string;
+}
+
+pub class Node {
+    Id: string;
+    Speaker: string;
+    Text: string;
+    Next: string;
+    Condition: string;
+    Action: string;
+    Choices: List<Choice>;
+}
+
+pub class VarEntry {
+    Key: string;
+    Value: string;
+}
+
+pub class VisitEntry {
+    Id: string;
+    Count: int64;
+}
+
+pub class Runner {
+    Nodes: List<Node>;
+    Vars: List<VarEntry>;
+    Visited: List<VisitEntry>;
+    Log: List<string>;
+    Current: string;
+    Finished: bool;
+    LastError: string;
+    LastText: string;
+    LastSpeaker: string;
+
+    pub fn AddNode(id: string, speaker: string, text: string, next: string, condition: string, action: string) -> bool {
+        if (id == "" || self.FindNode(id) >= 0) { return false; }
+        self.Nodes.Push(new Node { Id: id, Speaker: speaker, Text: text, Next: next, Condition: condition, Action: action, Choices: List.New() });
+        return true;
+    }
+
+    pub fn AddChoice(node_id: string, text: string, next: string, condition: string, action: string) -> bool {
+        const idx: int32 = self.FindNode(node_id);
+        if (idx < 0 || text == "") { return false; }
+        if (next != "" && self.FindNode(next) < 0) { return false; }
+        self.Nodes.Get(idx).Choices.Push(new Choice { Text: text, Next: next, Condition: condition, Action: action });
+        return true;
+    }
+
+    fn FindNode(id: string) -> int32 {
+        var i: int32 = 0;
+        while (i < self.Nodes.Len()) {
+            if (self.Nodes.Get(i).Id == id) { return i; }
+            i += 1;
+        }
+        return -1;
+    }
+
+    fn FindVar(key: string) -> int32 {
+        var i: int32 = 0;
+        while (i < self.Vars.Len()) {
+            if (self.Vars.Get(i).Key == key) { return i; }
+            i += 1;
+        }
+        return -1;
+    }
+
+    fn FindVisit(id: string) -> int32 {
+        var i: int32 = 0;
+        while (i < self.Visited.Len()) {
+            if (self.Visited.Get(i).Id == id) { return i; }
+            i += 1;
+        }
+        return -1;
+    }
+
+    pub fn SetVar(key: string, value: string) -> void {
+        const idx: int32 = self.FindVar(key);
+        if (idx >= 0) { self.Vars.Get(idx).Value = value; return; }
+        self.Vars.Push(new VarEntry { Key: key, Value: value });
+    }
+
+    pub fn GetVar(key: string) -> string {
+        const idx: int32 = self.FindVar(key);
+        if (idx < 0) { return ""; }
+        return self.Vars.Get(idx).Value;
+    }
+
+    pub fn VisitCount(id: string) -> int64 {
+        const idx: int32 = self.FindVisit(id);
+        if (idx < 0) { return 0; }
+        return self.Visited.Get(idx).Count;
+    }
+
+    pub fn EvalCondition(condition: string) -> bool {
+        const cond: string = condition.Trim();
+        if (cond == "") { return true; }
+        const ops: [string] = [">=", "<=", "==", "!=", ">", "<"];
+        var i: int32 = 0;
+        while (i < ops.Len()) {
+            const op: string = ops.Get(i);
+            const pos: int32 = cond.IndexOf(op);
+            if (pos > 0) {
+                const left: string = self.GetVar(cond.Substr(0, pos).Trim());
+                const right: string = cond.Substr(pos + op.Len(), cond.Len() - pos - op.Len()).Trim();
+                if (op == "==") { return left == right; }
+                if (op == "!=") { return left != right; }
+                const lnValue=ParseNumber(left);
+                const rnValue=ParseNumber(right);
+                if(!lnValue.Ok||!rnValue.Ok){return false;}
+                const ln=lnValue.Value;
+                const rn=rnValue.Value;
+                if (op == ">=") { return ln >= rn; }
+                if (op == "<=") { return ln <= rn; }
+                if (op == ">") { return ln > rn; }
+                if (op == "<") { return ln < rn; }
+            }
+            i += 1;
+        }
+        return Truthy(self.GetVar(cond));
+    }
+
+    fn Enter(id: string) -> bool {
+        const idx: int32 = self.FindNode(id);
+        if (idx < 0) {
+            self.LastError = "unknown_node";
+            self.Finished = true;
+            self.Current = "";
+            return false;
+        }
+        const n = self.Nodes.Get(idx);
+        if (!self.EvalCondition(n.Condition)) {
+            self.LastError = "condition_failed";
+            self.Finished = true;
+            self.Current = "";
+            return false;
+        }
+        self.LastError = "";
+        self.Current = id;
+        self.Finished = false;
+        self.LastText = n.Text;
+        self.LastSpeaker = n.Speaker;
+        self.Log.Push("enter:" + id);
+        if (n.Action != "") { self.Log.Push("action:" + n.Action); }
+        const vi: int32 = self.FindVisit(id);
+        if (vi >= 0) { self.Visited.Get(vi).Count += 1; } else { self.Visited.Push(new VisitEntry { Id: id, Count: 1 }); }
+        if (n.Next == "" && n.Choices.Len() == 0) { self.Finished = true; }
+        return true;
+    }
+
+    pub fn Start(id: string) -> bool {
+        return self.Enter(id);
+    }
+
+    pub fn Advance() -> bool {
+        if (self.Current == "" || self.Finished) { return false; }
+        const idx: int32 = self.FindNode(self.Current);
+        if (idx < 0) { return false; }
+        const next: string = self.Nodes.Get(idx).Next;
+        if (next == "") {
+            self.Finished = true;
+            return false;
+        }
+        return self.Enter(next);
+    }
+
+    pub fn CurrentChoices() -> List<Choice> {
+        const out: List<Choice> = List.New();
+        if (self.Current == "" || self.Finished) { return out; }
+        const idx: int32 = self.FindNode(self.Current);
+        if (idx < 0) { return out; }
+        const node = self.Nodes.Get(idx);
+        var i: int32 = 0;
+        while (i < node.Choices.Len()) {
+            const c = node.Choices.Get(i);
+            if (self.EvalCondition(c.Condition)) { out.Push(new Choice {Text:c.Text,Next:c.Next,Condition:c.Condition,Action:c.Action}); }
+            i += 1;
+        }
+        return out;
+    }
+
+    pub fn Choose(index: int32) -> bool {
+        const avail = self.CurrentChoices();
+        if (index < 0 || index >= avail.Len()) { return false; }
+        const c = avail.Get(index);
+        if (c.Action != "") { self.Log.Push("action:" + c.Action); }
+        if (c.Next == "") {
+            self.Finished = true;
+            return true;
+        }
+        return self.Enter(c.Next);
+    }
+
+    pub fn LogText() -> string {
+        return self.Log.Join("|");
+    }
+}
+
+pub fn New() -> Runner {
+    return new Runner {
+        Nodes: List.New(), Vars: List.New(), Visited: List.New(), Log: List.New(),
+        Current: "", Finished: false, LastError: "", LastText: "", LastSpeaker: ""
+    };
+}
+
+class ParsedNumber { Ok: bool; Value: int64; }
+
+fn ParseNumber(text:string)->ParsedNumber{
+    if(text==""){return new ParsedNumber{Ok:false,Value:0};}
+    var i:int32=0;
+    const neg=text.StartsWith("-");
+    if(neg){i=1;if(text.Len()==1){return new ParsedNumber{Ok:false,Value:0};}}
+    var limit:int64=0-9223372036854775807;
+    if(neg){limit-=1;}
+    var value:int64=0;
+    while(i<text.Len()){
+        const digit:int64="0123456789".IndexOf(text.Substr(i,1)) as int64;
+        if(digit<0||value<limit/10){return new ParsedNumber{Ok:false,Value:0};}
+        value*=10;
+        if(value<limit+digit){return new ParsedNumber{Ok:false,Value:0};}
+        value-=digit;i+=1;
+    }
+    if(!neg){value=0-value;}
+    return new ParsedNumber{Ok:true,Value:value};
+}
+
+fn Truthy(value: string) -> bool {
+    return value == "1" || value == "true" || value == "yes";
+}
+
+// Condition grammar: "" | "flag" | "var==value" | "var!=value" | "var>=n" | "var<=n" | "var>n" | "var<n"

@@ -1,22 +1,22 @@
-import io;
-import "../src/lib.wang" as dl;
-import "../src/Resources.wang" as res;
+import IoStreams;
+import "../src/Dialogue.wang" as Dialogue;
+import "../src/Resources.wang" as Resources;
 
 @Test
 fn sample_story_fixture_runs(){
-    let raw: string = io.read_all("tests/resources/sample-story.json");
-    Assert(res.ValidateStory(raw).Ok);
+    const raw: string = IoStreams.read_all("tests/resources/sample-story.json");
+    Assert(Resources.ValidateStory(raw).Ok);
     AssertEq(raw.Contains("gate_guard"), true);
     AssertEq(raw.Contains("\"start\":\"greet\""), true);
-    let r = dl.New();
-    dl.AddNode(r, "greet", "guard", "Halt.", "", "", "");
-    dl.AddNode(r, "pass", "guard", "Pass.", "", "", "");
-    dl.AddChoice(r, "greet", "Show papers", "pass", "papers==1", "c_papers");
-    dl.SetVar(r, "papers", "1");
-    Assert(dl.Start(r, "greet"));
-    let cs = dl.CurrentChoices(r);
+    const r = Dialogue.New();
+    r.AddNode("greet", "guard", "Halt.", "", "", "");
+    r.AddNode("pass", "guard", "Pass.", "", "", "");
+    r.AddChoice("greet", "Show papers", "pass", "papers==1", "c_papers");
+    r.SetVar("papers", "1");
+    Assert(r.Start("greet"));
+    const cs = r.CurrentChoices();
     AssertEq(cs.Len(), 1);
-    Assert(dl.Choose(r, 0));
+    Assert(r.Choose(0));
     AssertEq(r.Current, "pass");
     Assert(r.Finished);
 }

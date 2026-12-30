@@ -1,130 +1,152 @@
-import "../src/lib.wang" as dl;
+import "../src/Dialogue.wang" as Dialogue;
 
-fn BuildStory() -> dl.Runner {
-    let r = dl.New();
-    Assert(dl.AddNode(r, "start", "npc", "Hello", "ask", "", "n_start"));
-    Assert(dl.AddNode(r, "ask", "npc", "Join us?", "", "", ""));
-    Assert(dl.AddNode(r, "accept", "npc", "Welcome", "end", "", "n_accept"));
-    Assert(dl.AddNode(r, "secret", "npc", "Secret", "end", "", ""));
-    Assert(dl.AddNode(r, "end", "npc", "Bye", "", "", "n_end"));
-    Assert(!dl.AddNode(r, "start", "npc", "dup", "", "", ""));
-    Assert(!dl.AddNode(r, "", "npc", "empty", "", "", ""));
-    Assert(dl.AddChoice(r, "ask", "Yes", "accept", "", "c_yes"));
-    Assert(dl.AddChoice(r, "ask", "Secret", "secret", "trust>=5", "c_secret"));
-    Assert(dl.AddChoice(r, "ask", "No", "", "trust<5", "c_no"));
-    Assert(!dl.AddChoice(r, "missing", "x", "", "", ""));
-    Assert(!dl.AddChoice(r, "ask", "", "", "", ""));
-    Assert(!dl.AddChoice(r, "ask", "bad", "missing", "", ""));
+fn BuildStory() -> Dialogue.Runner {
+    const r = Dialogue.New();
+    Assert(r.AddNode("start", "npc", "Hello", "ask", "", "n_start"));
+    Assert(r.AddNode("ask", "npc", "Join us?", "", "", ""));
+    Assert(r.AddNode("accept", "npc", "Welcome", "end", "", "n_accept"));
+    Assert(r.AddNode("secret", "npc", "Secret", "end", "", ""));
+    Assert(r.AddNode("end", "npc", "Bye", "", "", "n_end"));
+    Assert(!r.AddNode("start", "npc", "dup", "", "", ""));
+    Assert(!r.AddNode("", "npc", "empty", "", "", ""));
+    Assert(r.AddChoice("ask", "Yes", "accept", "", "c_yes"));
+    Assert(r.AddChoice("ask", "Secret", "secret", "trust>=5", "c_secret"));
+    Assert(r.AddChoice("ask", "No", "", "trust<5", "c_no"));
+    Assert(!r.AddChoice("missing", "x", "", "", ""));
+    Assert(!r.AddChoice("ask", "", "", "", ""));
+    Assert(!r.AddChoice("ask", "bad", "missing", "", ""));
     return r;
 }
 
 @Test
 fn linear_advance_and_finish(){
-    let r = dl.New();
-    dl.AddNode(r, "a", "n1", "line a", "b", "", "act_a");
-    dl.AddNode(r, "b", "n2", "line b", "", "", "");
-    Assert(dl.Start(r, "a"));
+    const r = Dialogue.New();
+    r.AddNode("a", "n1", "line a", "b", "", "act_a");
+    r.AddNode("b", "n2", "line b", "", "", "");
+    Assert(r.Start("a"));
     AssertEq(r.LastText, "line a");
     AssertEq(r.LastSpeaker, "n1");
     Assert(!r.Finished);
-    Assert(dl.Advance(r));
+    Assert(r.Advance());
     AssertEq(r.Current, "b");
     AssertEq(r.LastText, "line b");
     Assert(r.Finished);
-    Assert(!dl.Advance(r));
-    AssertEq(dl.VisitCount(r, "a"), 1);
-    AssertEq(dl.VisitCount(r, "b"), 1);
-    AssertEq(dl.LogText(r), "enter:a|action:act_a|enter:b");
+    Assert(!r.Advance());
+    AssertEq(r.VisitCount("a"), 1);
+    AssertEq(r.VisitCount("b"), 1);
+    AssertEq(r.LogText(), "enter:a|action:act_a|enter:b");
 }
 
 @Test
 fn choices_filtered_by_numeric_conditions(){
-    let r = BuildStory();
-    dl.SetVar(r, "trust", "2");
-    Assert(dl.Start(r, "start"));
-    Assert(dl.EvalCondition(r, "trust<5"));
-    Assert(dl.Advance(r));
+    const r = BuildStory();
+    r.SetVar("trust", "2");
+    Assert(r.Start("start"));
+    Assert(r.EvalCondition("trust<5"));
+    Assert(r.Advance());
     AssertEq(r.Current, "ask");
-    let low = dl.CurrentChoices(r);
+    const low = r.CurrentChoices();
     AssertEq(low.Len(), 2);
     AssertEq(low.Get(0).Text, "Yes");
     AssertEq(low.Get(1).Text, "No");
-    dl.SetVar(r, "trust", "10");
-    let high = dl.CurrentChoices(r);
+    r.SetVar("trust", "10");
+    const high = r.CurrentChoices();
     AssertEq(high.Len(), 2);
     AssertEq(high.Get(1).Text, "Secret");
-    Assert(dl.Choose(r, 1));
+    Assert(r.Choose(1));
     AssertEq(r.Current, "secret");
-    AssertEq(dl.LogText(r).Contains("action:c_secret"), true);
-    AssertEq(dl.VisitCount(r, "secret"), 1);
+    AssertEq(r.LogText().Contains("action:c_secret"), true);
+    AssertEq(r.VisitCount("secret"), 1);
 }
 
 @Test
 fn choose_validates_index_and_terminal_choice(){
-    let r = BuildStory();
-    dl.SetVar(r, "trust", "1");
-    dl.Start(r, "start");
-    dl.Advance(r);
-    Assert(!dl.Choose(r, -1));
-    Assert(!dl.Choose(r, 99));
-    Assert(dl.Choose(r, 1));
+    const r = BuildStory();
+    r.SetVar("trust", "1");
+    r.Start("start");
+    r.Advance();
+    Assert(!r.Choose(-1));
+    Assert(!r.Choose(99));
+    Assert(r.Choose(1));
     Assert(r.Finished);
     AssertEq(r.Current, "ask");
-    AssertEq(dl.CurrentChoices(r).Len(), 0);
-    Assert(!dl.Choose(r, 0));
+    AssertEq(r.CurrentChoices().Len(), 0);
+    Assert(!r.Choose(0));
 }
 
 @Test
 fn condition_grammar_and_variables(){
-    let r = dl.New();
-    dl.SetVar(r, "flag", "1");
-    dl.SetVar(r, "name", "neko");
-    dl.SetVar(r, "level", "10");
-    Assert(dl.EvalCondition(r, ""));
-    Assert(dl.EvalCondition(r, "flag"));
-    Assert(!dl.EvalCondition(r, "missing_flag"));
-    Assert(dl.EvalCondition(r, "name==neko"));
-    Assert(!dl.EvalCondition(r, "name!=neko"));
-    Assert(dl.EvalCondition(r, "level>=10"));
-    Assert(dl.EvalCondition(r, "level<=10"));
-    Assert(dl.EvalCondition(r, "level>9"));
-    Assert(!dl.EvalCondition(r, "level<9"));
-    Assert(dl.EvalCondition(r, "level>=2"));
-    dl.SetVar(r, "flag", "false");
-    Assert(!dl.EvalCondition(r, "flag"));
-    AssertEq(dl.GetVar(r, "level"), "10");
-    AssertEq(dl.GetVar(r, "nope"), "");
+    const r = Dialogue.New();
+    r.SetVar("flag", "1");
+    r.SetVar("name", "neko");
+    r.SetVar("level", "10");
+    Assert(r.EvalCondition(""));
+    Assert(r.EvalCondition("flag"));
+    Assert(!r.EvalCondition("missing_flag"));
+    Assert(r.EvalCondition("name==neko"));
+    Assert(!r.EvalCondition("name!=neko"));
+    Assert(r.EvalCondition("level>=10"));
+    Assert(r.EvalCondition("level<=10"));
+    Assert(r.EvalCondition("level>9"));
+    Assert(!r.EvalCondition("level<9"));
+    Assert(r.EvalCondition("level>=2"));
+    r.SetVar("flag", "false");
+    Assert(!r.EvalCondition("flag"));
+    AssertEq(r.GetVar("level"), "10");
+    AssertEq(r.GetVar("nope"), "");
 }
 
 @Test
 fn node_conditions_failures_and_reentry(){
-    let r = dl.New();
-    dl.AddNode(r, "gate", "npc", "locked", "", "key==gold", "");
-    dl.AddNode(r, "ok", "npc", "open", "gate", "", "");
-    dl.AddNode(r, "blocked", "npc", "secret", "", "key==silver", "");
-    dl.AddNode(r, "ok2", "npc", "attempt", "blocked", "", "");
-    Assert(!dl.Start(r, "gate"));
+    const r = Dialogue.New();
+    r.AddNode("gate", "npc", "locked", "", "key==gold", "");
+    r.AddNode("ok", "npc", "open", "gate", "", "");
+    r.AddNode("blocked", "npc", "secret", "", "key==silver", "");
+    r.AddNode("ok2", "npc", "attempt", "blocked", "", "");
+    Assert(!r.Start("gate"));
     AssertEq(r.LastError, "condition_failed");
     Assert(r.Finished);
-    AssertEq(dl.VisitCount(r, "gate"), 0);
-    dl.SetVar(r, "key", "gold");
-    Assert(dl.Start(r, "gate"));
+    AssertEq(r.VisitCount("gate"), 0);
+    r.SetVar("key", "gold");
+    Assert(r.Start("gate"));
     AssertEq(r.LastError, "");
-    Assert(!dl.Advance(r));
+    Assert(!r.Advance());
     Assert(r.Finished);
-    Assert(dl.Start(r, "ok"));
-    Assert(dl.Advance(r));
+    Assert(r.Start("ok"));
+    Assert(r.Advance());
     AssertEq(r.LastError, "");
     AssertEq(r.Current, "gate");
-    AssertEq(dl.VisitCount(r, "gate"), 2);
-    Assert(dl.Start(r, "ok2"));
-    Assert(!dl.Advance(r));
+    AssertEq(r.VisitCount("gate"), 2);
+    Assert(r.Start("ok2"));
+    Assert(!r.Advance());
     AssertEq(r.LastError, "condition_failed");
     AssertEq(r.Current, "");
     Assert(r.Finished);
-    AssertEq(dl.VisitCount(r, "blocked"), 0);
-    Assert(!dl.Start(r, "missing"));
+    AssertEq(r.VisitCount("blocked"), 0);
+    Assert(!r.Start("missing"));
     AssertEq(r.LastError, "unknown_node");
-    Assert(!dl.Start(r, ""));
-    AssertEq(dl.VisitCount(r, "gate"), 2);
+    Assert(!r.Start(""));
+    AssertEq(r.VisitCount("gate"), 2);
+}
+
+@Test
+fn numeric_boundaries_and_choice_snapshot(){
+    const r=Dialogue.New();
+    r.SetVar("x","9223372036854775807");
+    Assert(r.EvalCondition("x>=9223372036854775807"));
+    Assert(!r.EvalCondition("x>=9223372036854775808"));
+    r.SetVar("x","-9223372036854775808");
+    Assert(r.EvalCondition("x<=-9223372036854775808"));
+    Assert(!r.EvalCondition("x<=-9223372036854775809"));
+    r.SetVar("x","nonnumeric");
+    Assert(!r.EvalCondition("x>=bad"));
+    Assert(!r.EvalCondition("x<=0"));
+    Assert(r.AddNode("q","n","ask","","",""));
+    Assert(r.AddNode("a","n","answer","","",""));
+    Assert(r.AddChoice("q","yes","a","",""));
+    Assert(r.Start("q"));
+    const choices=r.CurrentChoices();
+    choices.Get(0).Next="invalid";
+    AssertEq(r.CurrentChoices().Get(0).Next,"a");
+    Assert(r.Choose(0));AssertEq(r.Current,"a");
 }
